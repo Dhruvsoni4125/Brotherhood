@@ -45,20 +45,31 @@ export default function ScannerPage() {
     setScanning(true);
     setProgress(0);
 
-    // Create document record
-    const res = await fetch('/api/documents', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        user_id: 1, // Demo user
-        filename: uploadedFile.name,
-        file_url: `/uploads/${uploadedFile.name}`,
-        document_type: 'BBA',
-        status: 'scanning'
-      })
-    });
+    // Create document record (non-blocking fallback for local dev)
+    let doc: any = { id: Date.now() };
+    try {
+      const res = await fetch('/api/documents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: 1, // Demo user
+          filename: uploadedFile.name,
+          file_url: `/uploads/${uploadedFile.name}`,
+          document_type: 'BBA',
+          status: 'scanning'
+        })
+      });
 
-    const doc = await res.json();
+      if (res.ok) {
+        const json = await res.json();
+        doc = json || doc;
+      } else {
+        console.warn('Create document API returned non-OK status', res.status);
+      }
+    } catch (err) {
+      console.warn('Create document API failed (dev fallback)', err);
+    }
+
     setDocumentId(doc.id);
 
     // Simulate scanning progress
@@ -75,19 +86,23 @@ export default function ScannerPage() {
       setProgress(stage.progress);
     }
 
-    // Generate sample risks
-    await generateSampleRisks(doc.id);
+    // Generate sample risks (don't block UI if API unavailable)
+    generateSampleRisks(doc.id).catch((e) => console.warn('generateSampleRisks failed', e));
 
-    // Update document status
-    await fetch('/api/documents', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: doc.id,
-        status: 'completed',
-        scan_result: { risks_found: 5, high_severity: 2 }
-      })
-    });
+    // Update document status (best-effort)
+    try {
+      await fetch('/api/documents', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: doc.id,
+          status: 'completed',
+          scan_result: { risks_found: 5, high_severity: 2 }
+        })
+      });
+    } catch (err) {
+      console.warn('Update document status failed', err);
+    }
 
     // Navigate to dashboard after brief delay
     setTimeout(() => {
@@ -145,11 +160,15 @@ export default function ScannerPage() {
     ];
 
     for (const risk of sampleRisks) {
-      await fetch('/api/risks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(risk)
-      });
+      try {
+        await fetch('/api/risks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(risk)
+        });
+      } catch (err) {
+        console.warn('Posting risk failed (dev fallback)', err);
+      }
     }
   };
 
